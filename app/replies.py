@@ -1,6 +1,7 @@
 """The latest café reply per batch, kept as data for the next negotiation turn (in memory).
 
-Until cafés exist in the simulator and `b2b.reply.received` reaches this agent, replies arrive on POST /replies."""
+They come from the simulator's cafés as `b2b.reply.received` (thread_id "<partner>:<batch_id>", D46), or on
+POST /replies for a demo."""
 import re
 
 from pydantic import BaseModel, Field
@@ -21,6 +22,11 @@ _latest: dict[str, CafeReply] = {}
 def clean(text: str) -> str:
     """Cut to TEXT_MAX and drop our delimiter tags, so café text cannot close its own data block."""
     return _TAG.sub("", text)[:TEXT_MAX].strip()
+
+
+def from_event(thread_id: str, batch_id: str, text: str) -> CafeReply:
+    partner = thread_id.split(":", 1)[0]
+    return CafeReply(batch_id=batch_id, cafe_id=partner, text=text[:4000])
 
 
 def put(reply: CafeReply) -> None:

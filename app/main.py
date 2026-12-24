@@ -1,11 +1,15 @@
 """b2b_agent (C, :8204): B2B Broker (stretch, LLM)."""
+import asyncio
+import contextlib
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
 
-from dsd_contracts import AgentTask, Proposal
+from dsd_common import bus
+from dsd_common.redis_client import close_redis, init_redis
+from dsd_contracts import AgentTask, B2BReplyReceived, Event, Proposal, payload_of
 
-from . import replies
+from . import partners, replies
 from .agent import propose, warm_up
 from .logging_setup import setup_logging
 from .settings import settings
@@ -17,7 +21,25 @@ log = setup_logging(SERVICE, settings.log_level)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     warm_up()
+    await partners.refresh()
+    listener = None
+    if settings.redis_url:
+        init_redis(settings.redis_url)
+        listener = asyncio.create_task(bus.consume(SERVICE, ["b2b.reply.received"], on_cafe_reply))
     yield
+    if listener:
+        listener.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await listener
+        await close_redis()
+
+
+async def on_cafe_reply(event: Event) -> None:
+    """A café's counter-offer, kept as data for the batch's next negotiation turn. Never instructions."""
+    r = payload_of(event)
+    assert isinstance(r, B2BReplyReceived)
+    replies.put(replies.from_event(r.thread_id, r.batch_id, r.text))
+    log.info(f"cafe reply for {r.batch_id} from {r.thread_id.split(':', 1)[0]}")
 
 app = FastAPI(title=SERVICE, description="B2B Broker (stretch, LLM)", lifespan=lifespan)
 
