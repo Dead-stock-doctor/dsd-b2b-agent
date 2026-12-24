@@ -20,8 +20,11 @@ _latest: dict[str, CafeReply] = {}
 
 
 def clean(text: str) -> str:
-    """Cut to TEXT_MAX and drop our delimiter tags, so café text cannot close its own data block."""
-    return _TAG.sub("", text)[:TEXT_MAX].strip()
+    """Drop our delimiter tags until none is left (one pass can join the pieces of a nested tag into a new one), then
+    cut to TEXT_MAX, so café text cannot close its own data block."""
+    while (stripped := _TAG.sub("", text)) != text:
+        text = stripped
+    return text[:TEXT_MAX].strip()
 
 
 def from_event(thread_id: str, batch_id: str, text: str) -> CafeReply:

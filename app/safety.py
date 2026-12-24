@@ -7,6 +7,7 @@ from .settings import settings
 
 log = logging.getLogger(__name__)
 API_VERSION = "2024-09-01"
+TIMEOUT_S = 3  # with the model's 12 s, the fallback still answers inside the orchestrator's 20 s
 
 
 async def is_attack(text: str) -> bool | None:
@@ -15,7 +16,7 @@ async def is_attack(text: str) -> bool | None:
         return None
     url = f"{settings.azure_content_safety_endpoint.rstrip('/')}/contentsafety/text:shieldPrompt"
     try:
-        async with httpx.AsyncClient(timeout=5) as c:
+        async with httpx.AsyncClient(timeout=TIMEOUT_S) as c:
             r = await c.post(url, params={"api-version": API_VERSION},
                              headers={"Ocp-Apim-Subscription-Key": settings.azure_content_safety_key},
                              json={"userPrompt": "", "documents": [text]})

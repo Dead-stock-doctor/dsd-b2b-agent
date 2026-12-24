@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 
 from pydantic import BaseModel, Field
 
@@ -14,7 +15,7 @@ from .tracing import trace_config
 
 log = logging.getLogger(__name__)
 
-LLM_TIMEOUT_S = 15
+LLM_TIMEOUT_S = 12  # Prompt Shields 3 s + 12 s + slack < the orchestrator's 20 s
 LLM_CONFIDENCE = 0.5
 FALLBACK_CONFIDENCE = 0.3
 ACCEPT_PROBABILITY = 0.5   # chance the café takes the deal (placeholder for expected_recovery)
@@ -46,9 +47,20 @@ def min_price(task: AgentTask) -> float:
     return round(max(task.limits.floor_price, task.batch.list_price * (1 - task.limits.max_cut)), 2)
 
 
+def on_step(task: AgentTask, price: float) -> float:
+    """The price the orchestrator will apply (its clamp_price): on the limits.step grid of cuts off list_price,
+    never below the floor or max_cut, never above the shelf price. Rounded here so the deal text says the real price."""
+    full, step = task.batch.list_price, task.limits.step or 0.05
+    lower = max(task.limits.floor_price, full * (1 - task.limits.max_cut))
+    if lower >= task.batch.price:
+        return task.batch.price
+    bounded = min(max(price, lower), task.batch.price)
+    steps = min(round((1 - bounded / full) / step), math.floor((1 - lower / full) / step + 1e-9))
+    return min(math.ceil(full * (1 - steps * step) * 100 - 1e-6) / 100, task.batch.price)
+
+
 def clamp(task: AgentTask, unit_price: float, quantity: int, max_qty: int) -> tuple[float, int]:
-    price = round(min(max(unit_price, min_price(task)), task.batch.price), 2)
-    return price, max(0, min(quantity, task.batch.units, max_qty))
+    return on_step(task, unit_price), max(0, min(quantity, task.batch.units, max_qty))
 
 
 def build_prompt(task: AgentTask, partners: dict, reply: replies.CafeReply | None) -> str:
@@ -62,8 +74,9 @@ def build_prompt(task: AgentTask, partners: dict, reply: replies.CafeReply | Non
 
 
 def shelf_sell_through(task: AgentTask) -> float:
-    """Share of the batch expected to sell on the shelf at its current price: the posterior mean the shelf bandit
-    holds for this category, expiry bucket and the arm nearest the current discount (Beta(1, 1) -> 0.5 if unseen)."""
+    """The shelf bandit's posterior mean for this category, expiry bucket and the arm nearest the current discount
+    (Beta(1, 1) -> 0.5 if unseen), used as the shelf's share of the batch. Since D41 that mean says how often the arm
+    was the best one, so this is the same proxy the bandit's own expected_recovery uses: comparable, not exact."""
     current = 1 - task.batch.price / task.batch.list_price
     arm = min(ARMS, key=lambda a: abs(a - current))
     b = task.posteriors.get(posterior_key(task.batch.category, expiry_bucket(task.batch.hours_to_expiry), arm), Beta())
