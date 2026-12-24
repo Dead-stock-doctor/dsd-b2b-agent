@@ -5,7 +5,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from dsd_contracts import AgentTask, Proposal
+from dsd_contracts import ARMS, AgentTask, Beta, Proposal, expiry_bucket, posterior_key
 
 from . import replies, safety
 from .partners import for_category
@@ -61,6 +61,23 @@ def build_prompt(task: AgentTask, partners: dict, reply: replies.CafeReply | Non
     return text
 
 
+def shelf_sell_through(task: AgentTask) -> float:
+    """Share of the batch expected to sell on the shelf at its current price: the posterior mean the shelf bandit
+    holds for this category, expiry bucket and the arm nearest the current discount (Beta(1, 1) -> 0.5 if unseen)."""
+    current = 1 - task.batch.price / task.batch.list_price
+    arm = min(ARMS, key=lambda a: abs(a - current))
+    b = task.posteriors.get(posterior_key(task.batch.category, expiry_bucket(task.batch.hours_to_expiry), arm), Beta())
+    return b.alpha / (b.alpha + b.beta)
+
+
+def expected_recovery(task: AgentTask, price: float, qty: int) -> float:
+    """The whole batch, so the orchestrator can weigh it against a markdown's estimate. With ACCEPT_PROBABILITY the
+    café buys qty at the deal price and the rest stays on the shelf; otherwise the whole batch stays on the shelf."""
+    shelf = task.batch.price * shelf_sell_through(task)
+    p = ACCEPT_PROBABILITY
+    return round(p * (price * qty + shelf * (task.batch.units - qty)) + (1 - p) * shelf * task.batch.units, 2)
+
+
 def to_proposal(task: AgentTask, cafe_id: str, partner: dict, unit_price: float, quantity: int, text: str,
                 conf: float, lesson_ids: list[str]) -> Proposal | None:
     price, qty = clamp(task, unit_price, quantity, partner["max_qty"])
@@ -68,7 +85,7 @@ def to_proposal(task: AgentTask, cafe_id: str, partner: dict, unit_price: float,
         return None
     return Proposal(agent="b2b", batch_id=task.batch.batch_id, action="b2b_deal", price=price,
                     discount=round(1 - price / task.batch.list_price, 4), items=[task.batch.sku],
-                    expected_recovery=round(price * qty * ACCEPT_PROBABILITY, 2), confidence=conf,
+                    expected_recovery=expected_recovery(task, price, qty), confidence=conf,
                     rationale=f"{partner['name']} ({cafe_id}), {qty} units @ Rs {price}: {text}",
                     lesson_ids=lesson_ids)
 
