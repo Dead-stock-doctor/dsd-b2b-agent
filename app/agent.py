@@ -10,6 +10,7 @@ from dsd_contracts import ARMS, AgentTask, Beta, Proposal, expiry_bucket, poster
 
 from . import replies, safety
 from .partners import for_category
+from .rates import shelf_rate
 from .settings import settings
 from .tracing import trace_config
 
@@ -73,32 +74,34 @@ def build_prompt(task: AgentTask, partners: dict, reply: replies.CafeReply | Non
     return text
 
 
-def shelf_sell_through(task: AgentTask) -> float:
+def shelf_sell_through(task: AgentTask, rate: float | None = None) -> float:
     """The shelf bandit's posterior mean for this category, expiry bucket and the arm nearest the current discount
     (Beta(1, 1) -> 0.5 if unseen), used as the shelf's share of the batch. Since D41 that mean says how often the arm
     was the best one, so this is the same proxy the bandit's own expected_recovery uses: comparable, not exact."""
+    if rate is not None:  # learnt from replay: a real share of the batch
+        return rate
     current = 1 - task.batch.price / task.batch.list_price
     arm = min(ARMS, key=lambda a: abs(a - current))
     b = task.posteriors.get(posterior_key(task.batch.category, expiry_bucket(task.batch.hours_to_expiry), arm), Beta())
     return b.alpha / (b.alpha + b.beta)
 
 
-def expected_recovery(task: AgentTask, price: float, qty: int) -> float:
+def expected_recovery(task: AgentTask, price: float, qty: int, rate: float | None = None) -> float:
     """The whole batch, so the orchestrator can weigh it against a markdown's estimate. With ACCEPT_PROBABILITY the
     café buys qty at the deal price and the rest stays on the shelf; otherwise the whole batch stays on the shelf."""
-    shelf = task.batch.price * shelf_sell_through(task)
+    shelf = task.batch.price * shelf_sell_through(task, rate)
     p = ACCEPT_PROBABILITY
     return round(p * (price * qty + shelf * (task.batch.units - qty)) + (1 - p) * shelf * task.batch.units, 2)
 
 
 def to_proposal(task: AgentTask, cafe_id: str, partner: dict, unit_price: float, quantity: int, text: str,
-                conf: float, lesson_ids: list[str]) -> Proposal | None:
+                conf: float, lesson_ids: list[str], rate: float | None = None) -> Proposal | None:
     price, qty = clamp(task, unit_price, quantity, partner["max_qty"])
     if qty < MIN_BULK_UNITS:
         return None
     return Proposal(agent="b2b", batch_id=task.batch.batch_id, action="b2b_deal", price=price,
                     discount=round(1 - price / task.batch.list_price, 4), items=[task.batch.sku],
-                    expected_recovery=expected_recovery(task, price, qty), confidence=conf,
+                    expected_recovery=expected_recovery(task, price, qty, rate), confidence=conf,
                     rationale=f"{partner['name']} ({cafe_id}), {qty} units @ Rs {price}: {text}",
                     lesson_ids=lesson_ids)
 
@@ -152,6 +155,7 @@ async def propose(task: AgentTask) -> Proposal | None:
     if reply and await safety.is_attack(reply.text):
         log.warning(f"Prompt Shields flagged café text for {reply.batch_id}; withheld", extra={"run_id": task.run_id})
         reply, note = None, " (café message withheld by Prompt Shields)"
+    rate = await shelf_rate(task)
     try:
         t = await draft_turn(task, partners, reply)
     except Exception as e:  # network error, timeout, bad output, not configured
@@ -159,9 +163,9 @@ async def propose(task: AgentTask) -> Proposal | None:
         cafe_id = reply.cafe_id if reply else max(partners, key=lambda k: partners[k]["max_qty"])
         return to_proposal(task, cafe_id, partners[cafe_id], task.batch.list_price * (1 - OPENING_DISCOUNT),
                            task.batch.units, "Fallback opening offer for the whole batch." + note,
-                           FALLBACK_CONFIDENCE, [])
+                           FALLBACK_CONFIDENCE, [], rate)
     if t.walk_away or t.cafe_id not in partners:
         return None
     return to_proposal(task, t.cafe_id, partners[t.cafe_id], t.unit_price, t.quantity,
                        f"{t.message[:MESSAGE_MAX]} - {t.rationale}{note}", LLM_CONFIDENCE,
-                       [x.lesson_id for x in task.lessons if x.lesson_id in t.lessons_used])
+                       [x.lesson_id for x in task.lessons if x.lesson_id in t.lessons_used], rate)

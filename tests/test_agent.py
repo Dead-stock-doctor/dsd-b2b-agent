@@ -195,3 +195,12 @@ async def test_deal_text_says_the_price_that_will_apply(monkeypatch):
 
 def test_timeouts_leave_room_under_the_orchestrator():
     assert safety.TIMEOUT_S + agent.LLM_TIMEOUT_S <= 15
+
+
+async def test_learnt_shelf_rate_replaces_the_proxy(monkeypatch):
+    async def rate(_task):
+        return 0.8
+    monkeypatch.setattr(agent, "shelf_rate", rate)
+    fake_llm(monkeypatch, turn())
+    p = await agent.propose(TASK)
+    assert p.expected_recovery == round(0.5 * (42.0 * 30 + 48.0 * 10) + 0.5 * 48.0 * 40, 2)

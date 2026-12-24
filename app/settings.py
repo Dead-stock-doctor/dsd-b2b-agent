@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     azure_openai_chat_mini: str = "gpt-4.1-mini"
     agent_temperature: float = 0.2
     simulator_url: str = "http://simulator:8004"  # segments and partners (D46)
+    memory_url: str = "http://memory:8005"  # shelf sell-through rates (st: keys); empty: off
     redis_url: str = "redis://redis:6379/0"  # b2b.reply.received; empty: listen to POST /replies only
     # Azure AI Content Safety, for Prompt Shields on cafe text. Optional: without it the text is still only data.
     azure_content_safety_endpoint: str = ""
