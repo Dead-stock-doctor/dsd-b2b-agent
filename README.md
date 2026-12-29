@@ -6,6 +6,13 @@ put inside `<cafe_message>`, optionally checked by Azure AI Content Safety Promp
 and every number the model returns is clamped by code: unit price between `max(floor_price, list_price × (1 − max_cut))`
 and the shelf price, quantity at most the batch and the café's `max_qty`, and at least 5 units.
 
+**The message states only the code's terms.** The model first picks the café, price and quantity; code clamps them.
+A second, short model call then words the message from those final terms (partner, product, quantity, price per unit),
+told never to state any other amount or invent offers, and that nothing is agreed yet. Code then checks every rupee
+amount in the text (`Rs`, `₹`, `INR`, `rupees`, `/-`): a sentence with any other amount is replaced by a code-written
+price sentence, without asking the model again. If the message call fails, or the shared 12 s budget is nearly spent,
+the code-written sentence is the message.
+
 - **Owner:** C
 - **Port:** 8204 (compose profile `stretch`)
 - **Answer:** `Proposal` with `agent="b2b"`, `action="b2b_deal"`, `price` (per unit), `discount`, `items=[batch sku]`,
