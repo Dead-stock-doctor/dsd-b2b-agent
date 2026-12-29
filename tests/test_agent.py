@@ -314,6 +314,15 @@ async def test_no_saved_reply_opens_a_new_negotiation(saved_replies):
     assert await replies.load("B-NONE") is None
 
 
+async def test_a_store_reset_drops_old_replies_even_from_memory(saved_replies):
+    """seed.py --reset deletes b2b:reply:* (batch ids repeat): the next run must not negotiate from the old answer."""
+    await replies.save(replies.CafeReply(batch_id="B-BREAD-001", cafe_id="bakery_crumbs", text="Rs 30, last run"))
+    assert (await replies.load("B-BREAD-001")).text == "Rs 30, last run"
+    async for key in saved_replies.scan_iter("b2b:reply:*"):   # what the reset does
+        await saved_replies.delete(key)
+    assert await replies.load("B-BREAD-001") is None and replies.get("B-BREAD-001") is None
+
+
 async def test_redis_down_keeps_the_reply_in_memory(monkeypatch, saved_replies):
     async def broken(*_a, **_k):
         raise ConnectionError("redis down")
