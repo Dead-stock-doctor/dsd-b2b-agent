@@ -5,10 +5,10 @@ import httpx
 import pytest
 import respx
 
-from app import agent, replies, safety
+from app import agent, partners, replies, safety
 from app.agent import NegotiationTurn
 from app.settings import settings
-from dsd_contracts import AgentTask
+from dsd_contracts import AgentTask, Lesson
 
 TASK = AgentTask.model_validate(json.loads((Path(__file__).parent / "fixtures" / "task_milk.json").read_text()))
 # MILK-1L: list 60, shelf 60, floor 38, max_cut 0.5, 40 units, dairy -> partners brewhouse, annapurna, crumbs.
@@ -204,3 +204,13 @@ async def test_learnt_shelf_rate_replaces_the_proxy(monkeypatch):
     fake_llm(monkeypatch, turn())
     p = await agent.propose(TASK)
     assert p.expected_recovery == round(0.5 * (42.0 * 30 + 48.0 * 10) + 0.5 * 48.0 * 40, 2)
+
+
+async def test_a_retired_lesson_is_never_shown_or_cited(monkeypatch):
+    lesson = {"situation": "dairy", "advice": "a", "alpha": 3, "beta": 1}
+    t = TASK.model_copy(update={"lessons": [Lesson(lesson_id="L1", status="active", **lesson),
+                                            Lesson(lesson_id="R1", status="retired", **lesson)]})
+    fake_llm(monkeypatch, turn(lessons_used=["L1", "R1"]))
+    prompt = agent.build_prompt(t, partners.PARTNERS, None)
+    assert "R1" not in prompt and "L1" in prompt
+    assert (await agent.propose(t)).lesson_ids == ["L1"]

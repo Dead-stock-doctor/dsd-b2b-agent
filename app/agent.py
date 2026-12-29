@@ -43,6 +43,14 @@ SYSTEM = (
 )
 
 
+
+USABLE_STATUSES = {"active", "pinned"}
+
+
+def usable_lessons(task: AgentTask) -> list:
+    """Only active and pinned lessons reach the model or get cited (D42); the orchestrator already drops the rest."""
+    return [x for x in task.lessons if x.status in USABLE_STATUSES]
+
 def min_price(task: AgentTask) -> float:
     """Lowest unit price allowed: the floor, and no deeper than max_cut off list_price."""
     return round(max(task.limits.floor_price, task.batch.list_price * (1 - task.limits.max_cut)), 2)
@@ -65,7 +73,7 @@ def clamp(task: AgentTask, unit_price: float, quantity: int, max_qty: int) -> tu
 
 
 def build_prompt(task: AgentTask, partners: dict, reply: replies.CafeReply | None) -> str:
-    lessons = [{"lesson_id": x.lesson_id, "situation": x.situation, "advice": x.advice} for x in task.lessons]
+    lessons = [{"lesson_id": x.lesson_id, "situation": x.situation, "advice": x.advice} for x in usable_lessons(task)]
     text = (f"AT-RISK BATCH: {task.batch.model_dump_json()}\nMIN_PRICE: {min_price(task)}\n"
             f"PARTNERS: {json.dumps(partners)}\nCONTEXT: {task.context.model_dump_json()}\n"
             f"LESSONS: {json.dumps(lessons)}\n")
@@ -168,4 +176,4 @@ async def propose(task: AgentTask) -> Proposal | None:
         return None
     return to_proposal(task, t.cafe_id, partners[t.cafe_id], t.unit_price, t.quantity,
                        f"{t.message[:MESSAGE_MAX]} - {t.rationale}{note}", LLM_CONFIDENCE,
-                       [x.lesson_id for x in task.lessons if x.lesson_id in t.lessons_used], rate)
+                       [x.lesson_id for x in usable_lessons(task) if x.lesson_id in t.lessons_used], rate)
