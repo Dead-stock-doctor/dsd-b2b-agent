@@ -273,3 +273,50 @@ async def test_message_failure_falls_back_to_the_code_sentence(monkeypatch):
 def test_every_rupee_amount_must_be_the_codes_price(text, fixed):
     out, was_fixed = agent.enforce_price(text, "TEMPLATE.", 42.0)
     assert was_fixed == fixed and out == ("TEMPLATE." if fixed else text)
+
+
+@pytest.fixture
+def saved_replies(monkeypatch):
+    """Redis for replies (D58): a fake one, as if REDIS_URL were set."""
+    import fakeredis
+
+    from dsd_common.redis_client import set_redis
+    monkeypatch.setattr(settings, "redis_url", "redis://fake:6379/0")
+    fake = fakeredis.FakeAsyncRedis(decode_responses=True)
+    set_redis(fake)
+    yield fake
+    set_redis(None)
+
+
+async def test_negotiation_resumes_from_the_saved_reply_after_a_restart(monkeypatch, saved_replies):
+    """The bus delivers a café's counter-offer once: a restart must not lose it before the batch's next run."""
+    from app.main import on_cafe_reply
+    from dsd_contracts import B2BReplyReceived, make_event
+    await on_cafe_reply(make_event("b2b.reply.received", B2BReplyReceived(
+        thread_id="bakery_crumbs:B-MILK-001", batch_id="B-MILK-001", verdict="clean",
+        text="We would take 30 units at Rs 41 each."), "k-restart"))
+    assert await saved_replies.ttl("b2b:reply:B-MILK-001") > 0
+    replies.clear()  # the agent restarts: its memory is empty
+
+    seen = {}
+
+    async def turn(_task, _partners, reply):
+        seen["reply"] = reply
+        return NegotiationTurn(cafe_id="bakery_crumbs", unit_price=44, quantity=30, walk_away=False,
+                               message="Rs 44 for 30 units.", rationale="meets them halfway", lessons_used=[])
+    monkeypatch.setattr(agent, "draft_turn", turn)
+    p = await agent.propose(TASK)
+    assert seen["reply"].cafe_id == "bakery_crumbs" and "Rs 41" in seen["reply"].text
+    assert p is not None and "bakery_crumbs" in p.rationale
+
+
+async def test_no_saved_reply_opens_a_new_negotiation(saved_replies):
+    assert await replies.load("B-NONE") is None
+
+
+async def test_redis_down_keeps_the_reply_in_memory(monkeypatch, saved_replies):
+    async def broken(*_a, **_k):
+        raise ConnectionError("redis down")
+    monkeypatch.setattr(saved_replies, "set", broken)
+    await replies.save(replies.CafeReply(batch_id="B-MILK-001", cafe_id="cafe_brewhouse", text="hi"))
+    assert (await replies.load("B-MILK-001")).text == "hi"

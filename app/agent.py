@@ -251,7 +251,7 @@ async def propose(task: AgentTask) -> Proposal | None:
     partners = for_category(task.batch.category)
     if not partners or task.batch.units < MIN_BULK_UNITS or min_price(task) >= task.batch.price:
         return None
-    reply, note = replies.get(task.batch.batch_id), ""
+    reply, note = await replies.load(task.batch.batch_id), ""
     if reply and reply.cafe_id not in partners:
         reply = None
     if reply and await safety.is_attack(reply.text):

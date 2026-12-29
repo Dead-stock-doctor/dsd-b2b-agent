@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["respx>=0.21"]
+dev = ["respx>=0.21", "fakeredis>=2.26"]
 
 [tool.uv.sources]
 dsd-contracts = { workspace = true }
