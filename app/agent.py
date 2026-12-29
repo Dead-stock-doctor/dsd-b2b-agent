@@ -57,7 +57,7 @@ MESSAGE_SYSTEM = (
 )
 # A rupee amount: "Rs 39", "Rs. 39.50", "INR 1,560", "₹39", "39 rupees", "39/-".
 _AMOUNT = re.compile(r"(?:₹|\bRs\.?|\bINR)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:rupees\b|/-)", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bRs\.)\s+", re.IGNORECASE)  # "Rs. 38" is not a sentence end
 
 
 

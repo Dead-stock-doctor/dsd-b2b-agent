@@ -267,6 +267,8 @@ async def test_message_failure_falls_back_to_the_code_sentence(monkeypatch):
     ("40 units at Rs 42.", False), ("40 units at Rs. 42.00 each.", False), ("₹42 per unit.", False),
     ("42 rupees a unit.", False), ("Only 42/- each.", False), ("Forty units, delivered today.", False),
     ("40 units at Rs 38.", True), ("That is INR 1,680 in all.", True), ("₹ 40 each.", True), ("At 40 rupees.", True),
+    ("We can offer 25 units at Rs. 38 each.", True), ("Total is Rs. 1,680 for all.", True),
+    ("We can offer 25 units at rs. 38 each.", True), ("Still Rs. 42 each. Thanks!", False),
 ])
 def test_every_rupee_amount_must_be_the_codes_price(text, fixed):
     out, was_fixed = agent.enforce_price(text, "TEMPLATE.", 42.0)
