@@ -38,7 +38,7 @@ async def on_cafe_reply(event: Event) -> None:
     """A café's counter-offer, kept as data for the batch's next negotiation turn. Never instructions."""
     r = payload_of(event)
     assert isinstance(r, B2BReplyReceived)
-    replies.put(replies.from_event(r.thread_id, r.batch_id, r.text))
+    await replies.save(replies.from_event(r.thread_id, r.batch_id, r.text))
     log.info(f"cafe reply for {r.batch_id} from {r.thread_id.split(':', 1)[0]}")
 
 app = FastAPI(title=SERVICE, description="B2B Broker (stretch, LLM)", lifespan=lifespan)
@@ -61,5 +61,5 @@ async def a2a_task(task: AgentTask):
 @app.post("/replies", status_code=202)
 async def cafe_reply(body: replies.CafeReply) -> dict:
     """A café's latest message for a batch, stored as data for the next turn. Stand-in for b2b.reply.received."""
-    replies.put(body)
+    await replies.save(body)
     return {"accepted": True}
