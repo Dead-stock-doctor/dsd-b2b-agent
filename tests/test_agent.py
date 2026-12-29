@@ -30,19 +30,28 @@ def task(**batch) -> AgentTask:
 
 
 def turn(**kw) -> NegotiationTurn:
-    base = {"cafe_id": "cafe_brewhouse", "unit_price": 42.0, "quantity": 30, "message": "30 litres at Rs 42?",
-            "rationale": "opening", "walk_away": False, "lessons_used": []}
+    base = {"cafe_id": "cafe_brewhouse", "unit_price": 42.0, "quantity": 30, "rationale": "opening",
+            "walk_away": False, "lessons_used": []}
     return NegotiationTurn(**base | kw)
 
 
-def fake_llm(monkeypatch, result, seen: list | None = None):
+def fake_llm(monkeypatch, result, seen: list | None = None, message="Fresh milk for your kitchen today.",
+             written: list | None = None):
     async def draft_turn(task, partners, reply):
         if seen is not None:
             seen.append((sorted(partners), reply, agent.build_prompt(task, partners, reply)))
         if isinstance(result, Exception):
             raise result
         return result
+
+    async def draft_message(task, partner_name, price, qty, reply, timeout):
+        if written is not None:
+            written.append(agent.build_message_prompt(task, partner_name, price, qty, reply))
+        if isinstance(message, Exception):
+            raise message
+        return message
     monkeypatch.setattr(agent, "draft_turn", draft_turn)
+    monkeypatch.setattr(agent, "draft_message", draft_message)
 
 
 async def test_llm_turn_becomes_a_b2b_deal(monkeypatch):
@@ -214,3 +223,53 @@ async def test_a_retired_lesson_is_never_shown_or_cited(monkeypatch):
     prompt = agent.build_prompt(t, partners.PARTNERS, None)
     assert "R1" not in prompt and "L1" in prompt
     assert (await agent.propose(t)).lesson_ids == ["L1"]
+
+
+async def test_the_model_writes_the_message_around_the_final_terms(monkeypatch):
+    written = []
+    fake_llm(monkeypatch, turn(unit_price=41.3, quantity=500), written=written)   # code makes it Rs 42, 40 units
+    p = await agent.propose(TASK)
+    facts = json.loads(written[0].split("FACTS (final): ", 1)[1].splitlines()[0])
+    assert facts == {"partner": "Brewhouse Café", "product": "Toned milk 1 L", "quantity": 40,
+                     "price_per_unit_rupees": 42.0}
+    assert "LAST REPLY" not in written[0] and "<cafe_message>" not in written[0]   # no café offer to talk about
+    assert "STAGE: opening offer" in written[0] and "never say the deal or an order is confirmed" in agent.MESSAGE_SYSTEM
+    assert "Never state any other amount" in agent.MESSAGE_SYSTEM and "never invent past offers" in agent.MESSAGE_SYSTEM
+    assert p.price == 42.0 and "Fresh milk for your kitchen today." in p.rationale
+
+
+async def test_a_wrong_rupee_amount_is_rewritten_from_the_code_template(monkeypatch):
+    written = []
+    fake_llm(monkeypatch, turn(quantity=25), written=written, message=(
+        "Hello Brewhouse Café, thank you for your offer. I can do 25 units at Rs 38 each, delivered today. "
+        "Let me know!"))
+    p = await agent.propose(TASK)
+    text = p.rationale.split(": ", 1)[1].rsplit(" - ", 1)[0]
+    assert text == ("Hello Brewhouse Café, thank you for your offer. We can offer Brewhouse Café 25 units of "
+                    "Toned milk 1 L at Rs 42 per unit. Let me know!")
+    assert agent.amounts(text) == [42.0] and len(written) == 1                  # fixed by code, model not called again
+
+
+async def test_a_message_with_the_right_price_is_kept_as_written(monkeypatch):
+    fake_llm(monkeypatch, turn(), message="Hi Brewhouse Café! 30 litres of toned milk at ₹42 a litre, today only.")
+    p = await agent.propose(TASK)
+    assert "Hi Brewhouse Café! 30 litres of toned milk at ₹42 a litre, today only." in p.rationale
+
+
+async def test_message_failure_falls_back_to_the_code_sentence(monkeypatch):
+    fake_llm(monkeypatch, turn(), message=TimeoutError())
+    p = await agent.propose(TASK)
+    assert "We can offer Brewhouse Café 30 units of Toned milk 1 L at Rs 42 per unit." in p.rationale
+    assert p.price == 42.0 and p.confidence == agent.LLM_CONFIDENCE
+
+
+@pytest.mark.parametrize(("text", "fixed"), [
+    ("40 units at Rs 42.", False), ("40 units at Rs. 42.00 each.", False), ("₹42 per unit.", False),
+    ("42 rupees a unit.", False), ("Only 42/- each.", False), ("Forty units, delivered today.", False),
+    ("40 units at Rs 38.", True), ("That is INR 1,680 in all.", True), ("₹ 40 each.", True), ("At 40 rupees.", True),
+    ("We can offer 25 units at Rs. 38 each.", True), ("Total is Rs. 1,680 for all.", True),
+    ("We can offer 25 units at rs. 38 each.", True), ("Still Rs. 42 each. Thanks!", False),
+])
+def test_every_rupee_amount_must_be_the_codes_price(text, fixed):
+    out, was_fixed = agent.enforce_price(text, "TEMPLATE.", 42.0)
+    assert was_fixed == fixed and out == ("TEMPLATE." if fixed else text)
