@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 
 from dsd_common import bus
+from dsd_common.metrics import instrument
 from dsd_common.redis_client import close_redis, init_redis
 from dsd_contracts import AgentTask, B2BReplyReceived, Event, Proposal, payload_of
 
@@ -42,6 +43,7 @@ async def on_cafe_reply(event: Event) -> None:
     log.info(f"cafe reply for {r.batch_id} from {r.thread_id.split(':', 1)[0]}")
 
 app = FastAPI(title=SERVICE, description="B2B Broker (stretch, LLM)", lifespan=lifespan)
+instrument(app)
 
 
 @app.get("/health")

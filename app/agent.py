@@ -7,6 +7,7 @@ import re
 
 from pydantic import BaseModel, Field
 
+from dsd_common.metrics import record_llm
 from dsd_contracts import ARMS, AgentTask, Beta, Proposal, expiry_bucket, posterior_key
 
 from . import replies, safety
@@ -264,10 +265,12 @@ async def propose(task: AgentTask) -> Proposal | None:
         t = await draft_turn(task, partners, reply)
     except Exception as e:  # network error, timeout, bad output, not configured
         log.warning(f"LLM failed ({type(e).__name__}: {e}); using fallback", extra={"run_id": task.run_id})
+        record_llm("b2b_agent", "fallback" if configured() else "unconfigured")
         cafe_id = reply.cafe_id if reply else max(partners, key=lambda k: partners[k]["max_qty"])
         return to_proposal(task, cafe_id, partners[cafe_id], task.batch.list_price * (1 - OPENING_DISCOUNT),
                            task.batch.units, "Fallback opening offer for the whole batch." + note,
                            FALLBACK_CONFIDENCE, [], rate)
+    record_llm("b2b_agent", "ok")
     if t.walk_away or t.cafe_id not in partners:
         return None
     partner = partners[t.cafe_id]
