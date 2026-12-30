@@ -41,3 +41,17 @@ def test_metrics_endpoint():
 
     r = _Client(app).get("/metrics")
     assert r.status_code == 200 and "dsd_llm_calls_total" in r.text
+
+
+def test_safety_says_off_without_content_safety(monkeypatch):
+    monkeypatch.setattr(settings, "azure_content_safety_endpoint", "")
+    monkeypatch.setattr(settings, "azure_content_safety_key", "")
+    assert client.get("/safety").json() == {"prompt_shields": "off"}
+
+
+def test_safety_says_on_when_configured_and_never_shows_the_settings(monkeypatch):
+    monkeypatch.setattr(settings, "azure_content_safety_endpoint", "https://cs.example.com")
+    monkeypatch.setattr(settings, "azure_content_safety_key", "secret-value")
+    r = client.get("/safety")
+    assert r.json() == {"prompt_shields": "on"}
+    assert "secret-value" not in r.text and "example.com" not in r.text
