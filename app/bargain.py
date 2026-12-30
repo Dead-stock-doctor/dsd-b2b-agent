@@ -106,7 +106,7 @@ def bounded(share: float, round_: int) -> float:
 def clean_angle(text: str) -> str:
     """One sentence for the reply, or nothing: a number in it could be read as a price."""
     text = re.sub(r"[<>]", " ", text).strip()[:160]
-    return "" if re.search(r"\d|₹|rs\.?\s|rupee", text, re.IGNORECASE) else text
+    return "" if re.search(r"\d|₹|\brs\b|\brupees?\b|\binr\b", text, re.IGNORECASE) else text
 
 
 async def lessons_for(category: str) -> list[dict]:

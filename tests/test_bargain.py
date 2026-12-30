@@ -49,6 +49,16 @@ async def test_the_models_share_stays_near_the_schedule(monkeypatch, share, roun
     assert move.decided_by == "agent" and move.give_way == pytest.approx(want)
 
 
+@pytest.mark.parametrize("angle,kept", [
+    ("Big orders like yours get our best offers.", True),  # "rs " inside words is not a price
+    ("Fresh stock, and our partners love it.", True),
+    ("Rs fifty off for you.", False), ("Only a few rupees more.", False), ("Pay in INR tonight.", False),
+    ("₹ off today.", False), ("Two-for-1 tonight.", False),
+])
+def test_angle_filter(angle, kept):
+    assert (bargain.clean_angle(angle) == angle) is kept
+
+
 async def test_an_angle_with_a_number_is_dropped(monkeypatch):
     use_model(monkeypatch, model_move(0.5, angle="We can go to Rs 450 if you like."))
     assert (await bargain.decide(bargain.BargainTurn(**TURN))).angle == ""
