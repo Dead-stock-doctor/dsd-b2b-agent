@@ -10,7 +10,7 @@ from dsd_common.metrics import instrument
 from dsd_common.redis_client import close_redis, init_redis
 from dsd_contracts import AgentTask, B2BReplyReceived, Event, Proposal, payload_of
 
-from . import partners, replies
+from . import bargain, partners, replies
 from .agent import propose, warm_up
 from .logging_setup import setup_logging
 from .settings import settings
@@ -73,3 +73,11 @@ async def cafe_reply(body: replies.CafeReply) -> dict:
     """A café's latest message for a batch, stored as data for the next turn. Stand-in for b2b.reply.received."""
     await replies.save(body)
     return {"accepted": True}
+
+
+@app.post("/bargain/turn", response_model=bargain.BargainMove)
+async def bargain_turn(turn: bargain.BargainTurn) -> bargain.BargainMove:
+    """How far the store gives way on a business's offer (D69). Internal: called by the storefront, not the browser."""
+    move = await bargain.decide(turn)
+    log.info(f"bargain {turn.sku} offer {turn.round}: give way {move.give_way} ({move.decided_by})")
+    return move
