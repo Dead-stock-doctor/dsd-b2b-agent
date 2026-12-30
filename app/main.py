@@ -51,6 +51,14 @@ async def health() -> dict:
     return {"service": SERVICE, "status": "ok"}
 
 
+@app.get("/safety")
+async def safety_status() -> dict:
+    """Whether café text is screened by Prompt Shields, so the demo never implies a check that did not run.
+    Names only: says configured or not, never the endpoint or key."""
+    on = bool(settings.azure_content_safety_endpoint and settings.azure_content_safety_key)
+    return {"prompt_shields": "on" if on else "off"}
+
+
 @app.post("/a2a/tasks", response_model=Proposal, responses={204: {"description": "No deal worth offering"}})
 async def a2a_task(task: AgentTask):
     p = await propose(task)
