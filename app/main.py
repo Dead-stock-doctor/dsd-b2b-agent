@@ -10,7 +10,7 @@ from dsd_common.metrics import instrument
 from dsd_common.redis_client import close_redis, init_redis
 from dsd_contracts import AgentTask, B2BReplyReceived, Event, Proposal, payload_of
 
-from . import bargain, partners, replies
+from . import bargain, offers, partners, replies
 from .agent import propose, warm_up
 from .logging_setup import setup_logging
 from .settings import settings
@@ -81,3 +81,11 @@ async def bargain_turn(turn: bargain.BargainTurn) -> bargain.BargainMove:
     move = await bargain.decide(turn)
     log.info(f"bargain {turn.sku} offer {turn.round}: give way {move.give_way} ({move.decided_by})")
     return move
+
+
+@app.post("/offers/pick", response_model=offers.OfferPicks)
+async def offers_pick(ask: offers.OfferAsk) -> offers.OfferPicks:
+    """Which at-risk products to offer one registered business tonight (D70). Internal: called by the storefront."""
+    picked = await offers.pick(ask)
+    log.info(f"offers for a {ask.business_type}: {[p.sku for p in picked.picks]} ({picked.decided_by})")
+    return picked
