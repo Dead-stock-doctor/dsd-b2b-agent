@@ -1,3 +1,38 @@
+<!-- repo-header -->
+# dsd-b2b-agent
+
+Part of Dead Stock Doctor: the whole system, its docs and how to run it are in [dead-stock-doctor/dsd-platform](https://github.com/dead-stock-doctor/dsd-platform).
+
+- **Owner:** Person C, team `@dead-stock-doctor/team-ai`
+- **Port:** 8204
+- **Image:** `ghcr.io/dead-stock-doctor/dsd-b2b-agent:<git sha>` (and `:main`)
+
+## Endpoints
+
+- `POST /a2a/tasks`
+- `POST /bargain/turn`
+- `GET /health`
+- `POST /offers/pick`
+- `POST /replies`
+- `GET /safety`
+
+## Run
+
+```sh
+docker build -t dsd-b2b-agent . && docker run --env-file .env -p 8204:8204 dsd-b2b-agent
+# or the whole system: see dsd-platform (make clone-all && make up)
+```
+
+## Test
+
+```sh
+uv sync
+uv run ruff check .
+uv run pytest -q
+```
+
+<!-- /repo-header -->
+
 # b2b_agent
 
 B2B Broker (stretch, LLM): one negotiation turn per task with a partner café or kitchen that buys the batch's
