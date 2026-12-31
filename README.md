@@ -3,6 +3,14 @@
 
 Part of Dead Stock Doctor: the whole system, its docs and how to run it are in [dead-stock-doctor/dsd-platform](https://github.com/dead-stock-doctor/dsd-platform).
 
+**In short:**
+
+- LLM agent for business buyers (`stretch` profile): café deals, offers to registered businesses, bargaining.
+- Chooses how far the store gives way, within ±0.3 of the fixed schedule; never sees the price limit.
+- Buyer text is data; Prompt Shields screens it when a Content Safety key is set (`GET /safety`).
+- Without a key it says "Prompt Shields: off in this demo build (no key)".
+- Learns from offer outcomes through `b2b:<category>` lessons.
+
 - **Owner:** Person C, team `@dead-stock-doctor/team-ai`
 - **Port:** 8204
 - **Image:** `ghcr.io/dead-stock-doctor/dsd-b2b-agent:<git sha>` (and `:main`)
