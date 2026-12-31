@@ -10,7 +10,7 @@ from dsd_common.metrics import instrument
 from dsd_common.redis_client import close_redis, init_redis
 from dsd_contracts import AgentTask, B2BReplyReceived, Event, Proposal, payload_of
 
-from . import bargain, offers, partners, replies
+from . import bargain, offers, partners, replies, safety
 from .agent import propose, warm_up
 from .logging_setup import setup_logging
 from .settings import settings
@@ -22,6 +22,7 @@ log = setup_logging(SERVICE, settings.log_level)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     warm_up()
+    safety.log_status()
     await partners.refresh()
     listener = None
     if settings.redis_url:
@@ -55,8 +56,7 @@ async def health() -> dict:
 async def safety_status() -> dict:
     """Whether café text is screened by Prompt Shields, so the demo never implies a check that did not run.
     Names only: says configured or not, never the endpoint or key."""
-    on = bool(settings.azure_content_safety_endpoint and settings.azure_content_safety_key)
-    return {"prompt_shields": "on" if on else "off"}
+    return {"prompt_shields": "on" if safety.enabled() else "off"}
 
 
 @app.post("/a2a/tasks", response_model=Proposal, responses={204: {"description": "No deal worth offering"}})
