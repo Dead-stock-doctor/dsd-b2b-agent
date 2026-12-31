@@ -45,7 +45,8 @@ async def test_rules_offer_what_a_cafe_buys_past_purchases_first_then_soonest():
     got = await offers.pick(ask())
     assert got.decided_by == "rules"
     assert [p.sku for p in got.picks] == ["BREAD-WHT", "MILK-1L", "SALAD-200"]  # no meat for a cafe
-    assert all(p.give_way == offers.RULES_OPENING and p.packs <= 2 for p in got.picks)
+    assert [p.give_way for p in got.picks] == [offers.RULES_OPENING, 0.45, offers.RULES_OPENING]  # milk goes in 6 h
+    assert all(p.packs <= 2 for p in got.picks)
 
 
 async def test_nothing_at_risk_means_no_offers():
@@ -65,7 +66,7 @@ async def test_the_models_picks_are_checked(monkeypatch):
     assert got.decided_by == "agent" and got.lessons_used == ["L-dairy"]
     assert [(p.sku, p.packs, p.give_way, p.pitch) for p in got.picks] == [
         ("MILK-1L", 3, offers.MAX_OPENING, "Perfect for your lattes."),  # packs and share kept in bounds
-        ("BREAD-WHT", 1, 0.0, ""),                                       # a pitch with a number is dropped
+        ("BREAD-WHT", 1, 0.3, ""),  # a pitch with a number is dropped; 20 hours left: opens at least 0.3 of the way
         ("SALAD-200", 2, 0.2, "Fresh greens."),
     ]
 
@@ -80,6 +81,18 @@ async def test_a_failing_model_falls_back_to_the_rules(monkeypatch):
     use_model(monkeypatch, TimeoutError("slow"))
     got = await offers.pick(ask(business_type="hotel"))
     assert got.decided_by == "rules" and "CHICKEN-500" in [p.sku for p in got.picks]
+
+
+def test_the_opening_is_firmer_the_sooner_the_food_must_go():
+    assert [offers.firm(h) for h in (3, 12, 13, 24, 30, 48, 60)] == [0.45, 0.45, 0.3, 0.3, 0.2, 0.2, 0.0]
+    assert all(share <= offers.MAX_OPENING for _, share in offers.FIRM_OPENING)
+
+
+async def test_lessons_from_offers_come_before_the_shelfs(monkeypatch):
+    fake = use_model(monkeypatch, [])
+    await offers.pick(ask())
+    prompt = fake.prompts[0]
+    assert prompt.index("L-b2b:bakery") < prompt.index('"L-bakery"')
 
 
 def test_endpoint():

@@ -20,8 +20,11 @@ from .tracing import trace_config
 log = logging.getLogger(__name__)
 
 MAX_PICKS = 3
-MAX_OPENING = 0.5  # the opening offer goes at most half way to the limit
+MAX_OPENING = 0.6  # the opening offer goes at most this far to the limit, so there is room left to bargain (D72)
 RULES_OPENING = 0.3
+# D72: offers that saved a business little were ignored, so the opening goes at least this far towards the limit,
+# further the sooner the food must go. (hours left at most, least share)
+FIRM_OPENING = ((12, 0.45), (24, 0.3), (48, 0.2))
 MAX_PACKS = 20
 LLM_TIMEOUT_S = 8
 # What each kind of business usually buys, for the rules when the model does not answer.
@@ -74,8 +77,10 @@ SYSTEM = (
     f"wasted. Choose at most {MAX_PICKS} products from ITEMS that suit BUSINESS_TYPE, preferring what it bought before "
     "(PAST) and what must go soonest. For each, choose packs (what this business could use; not more than are left), "
     f"GIVE_WAY from 0 to {MAX_OPENING} (how far towards the store's lowest price to open; open further when the food must "
-    "go within hours) and PITCH, one friendly sentence without numbers or prices. Weigh the LESSONS. Offer nothing "
-    "rather than something the business would not use."
+    "go within hours) and PITCH, one friendly sentence without numbers or prices. Open firmly: an offer that saves "
+    "the business little is ignored and the food is wasted. Weigh the LESSONS: those about B2B offers say what this "
+    "kind of business took, at what discount, and what it ignored. Offer nothing rather than something the business "
+    "would not use."
 )
 
 _model = None
@@ -93,12 +98,17 @@ def _structured():
     return _model
 
 
+def firm(hours_left: float) -> float:
+    """The least share of the way to the limit an opening offer goes for food with this many hours left."""
+    return next((share for hours, share in FIRM_OPENING if hours_left <= hours), 0.0)
+
+
 def rules(ask: OfferAsk) -> list[Pick]:
     """The soonest-to-go products this kind of business usually buys, two packs each."""
     wanted = BUYS.get(ask.business_type, ())
     fits = [i for i in ask.items if not wanted or i.category in wanted]
     fits.sort(key=lambda i: (i.sku not in ask.past_skus, i.hours_left))
-    return [Pick(sku=i.sku, packs=min(2, i.packs_left), give_way=RULES_OPENING,
+    return [Pick(sku=i.sku, packs=min(2, i.packs_left), give_way=max(RULES_OPENING, firm(i.hours_left)),
                  pitch=f"Our {i.name.lower()} needs a home tonight, and it suits a {ask.business_type} like yours.")
             for i in fits[:MAX_PICKS]]
 
@@ -111,7 +121,8 @@ def checked(ask: OfferAsk, picks: list[_ModelPick]) -> list[Pick]:
         if item is None or any(o.sku == p.sku for o in out):
             continue
         out.append(Pick(sku=p.sku, packs=max(1, min(p.packs, item.packs_left, MAX_PACKS)),
-                        give_way=round(min(MAX_OPENING, max(0.0, p.give_way)), 3), pitch=clean_angle(p.pitch)))
+                        give_way=round(min(MAX_OPENING, max(firm(item.hours_left), p.give_way)), 3),
+                        pitch=clean_angle(p.pitch)))
     return out[:MAX_PICKS]
 
 
@@ -122,7 +133,9 @@ async def pick(ask: OfferAsk) -> OfferPicks:
         return OfferPicks(picks=rules(ask), decided_by="rules")
     try:
         categories = sorted({i.category for i in ask.items})
-        lessons = [x for c in categories for x in await lessons_for(c)][:8]
+        # D72: what offers taught first (category "b2b:<category>"), then the shelf's lessons for the food
+        offers_taught = [x for c in categories for x in await lessons_for(f"b2b:{c}")]
+        lessons = (offers_taught + [x for c in categories for x in await lessons_for(c)])[:8]
         prompt = (f"BUSINESS_TYPE: {ask.business_type}\nPAST: {json.dumps(ask.past_skus[:20])}\n"
                   f"ITEMS: {json.dumps([i.model_dump() for i in ask.items])}\nLESSONS: {json.dumps(lessons)}")
         out = await asyncio.wait_for(_structured().ainvoke(
